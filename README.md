@@ -1,0 +1,22 @@
+# rgproc
+
+GPROC 用 OpenRaft 仲裁全局名称与资源所有权。默认特性提供目录客户端。可独立启用 `server`、`kameo-remote` 和 `cache`。
+
+## 发行包
+
+用 Rust 1.94.1 或更新版本运行 `cargo package --locked --features server`，生成并验证 `target/package/rgproc-0.1.0.crate`。清单固定 crates.io 的 OpenRaft `0.10.2`，其中包含首次成员日志刷盘、跳过快照的确认及日志 I/O 进度三项修复。
+
+验收时在新目录解包，再从包内运行 `cargo nextest run --locked --features server`。首次构建由 Cargo 获取锁定依赖，缓存齐全时可加 `--offline`。
+
+如需源码归档，用 Python 3.11 或更新版本运行 `python3 scripts/package-source.py`，生成 `target/package/rgproc-0.1.0-source.tar.gz`。归档保留同一份清单和锁文件。
+
+## 使用接口
+
+- 要保留空的目录查名结果及其版本，使用 `whereis_with_revision` 或 `members_with_revision`。
+- `DatasetCache::get_stale` 返回含 `value` 和 `cursor` 的 `StaleRead`。从 `CacheError::Indeterminate` 取出原请求，用 `submit` 重试。
+- 数据源确认写入后即可取得回执。需要从本地视图读到该次写入时，先用回执游标调用 `wait_applied`。
+- Kameo 示例的服务配置用 `caller_peer` 指定 `caller` 对应的 peer。使用签名消息的发送方和接收方需要采用同一消息合同。
+
+缓存宿主使用新增的批量目录命令发布与撤回端点。部署时，运行这些命令的宿主和 directory voter 使用同一版本。
+
+[设计与实施计划](docs/GPROC_RUST_LIBRARY_DESIGN_AND_IMPLEMENTATION_PLAN_2026-11-26.md)

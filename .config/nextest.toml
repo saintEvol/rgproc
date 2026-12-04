@@ -1,0 +1,7 @@
+[profile.default]
+# The acceptance tests start `gprocd` processes that bind loopback ports and use RocksDB.
+# Fewer concurrent tests keep their timings meaningful.
+test-threads = 4
+
+# A test that makes no progress for this long is stuck: stop it instead of waiting.
+slow-timeout = { period = "120s", terminate-after = 2 }
