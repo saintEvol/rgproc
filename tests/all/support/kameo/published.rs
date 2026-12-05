@@ -5,6 +5,7 @@ use rgproc::endpoint::EndpointSlot;
 use rgproc::id::BootId;
 use rgproc::id::ClusterId;
 use rgproc::id::EndpointId;
+use rgproc::id::Principal;
 use rgproc::id::Revision;
 use rgproc::id::SessionId;
 use rgproc::id::Target;
@@ -13,6 +14,7 @@ use rgproc::kameo_remote::KameoSwarm;
 use rgproc::kameo_remote::SwarmConfig;
 use rgproc::resource::GrantFence;
 use rgproc::server::state_machine::Located;
+use rgproc::server::state_machine::MemberPhase;
 
 use crate::support::kameo::published_actor::PublishedActor;
 use crate::support::name;
@@ -55,6 +57,9 @@ pub(crate) async fn published() -> Published {
         revision: Revision::new(1),
         session: SessionId::from_uuid(uuid::Uuid::new_v4()),
         boot: target.boot,
+        principal: Principal::parse("service").unwrap(),
+        phase: MemberPhase::Ready,
+        holder: None,
         fence: GrantFence::new(ClusterId::mint(), name("example.service"), 1),
         endpoints: vec![endpoint],
     };

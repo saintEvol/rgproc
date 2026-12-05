@@ -245,16 +245,19 @@ fn the_same_log_gives_the_same_state_and_replies_on_every_replica() {
             lease: LeasePolicy::new(Duration::from_secs(15)).unwrap(),
         },
         Command::Open {
+            holder: None,
             principal: Principal::parse("worker-a").unwrap(),
             boot,
         },
         Command::Session {
+            proof: None,
             session: rgproc::id::SessionId::from_log_position(ids.cluster, 2),
             principal: Principal::parse("worker-a").unwrap(),
             seq: CommandSeq::FIRST,
             body: claim_exclusive(&archive),
         },
         Command::Renew {
+            proof: None,
             session: rgproc::id::SessionId::from_log_position(ids.cluster, 2),
             principal: Principal::parse("worker-a").unwrap(),
             round: rgproc::id::RenewRound::FIRST,
@@ -301,6 +304,7 @@ fn a_principal_cannot_command_the_session_of_another() {
         CommandReply::Rejected(Rejection::NotSessionOwner)
     );
     let renew = fixture.apply(Command::Renew {
+        proof: None,
         session: holder,
         principal: stranger.clone(),
         round: rgproc::id::RenewRound::FIRST,

@@ -53,6 +53,16 @@ async fn directory() -> (PinnedTls, ClusterId, Node, Arc<Mutex<Vec<String>>>) {
         Arc::new(move |_, body| {
             let request: SessionRequest =
                 serde_json::from_slice(body).expect("a request of a session");
+            // Every request the driver sends carries the proof of the holder: a renew
+            // and a close as much as any other command.
+            assert!(
+                matches!(
+                    &request,
+                    SessionRequest::Renew { proof: Some(_), .. }
+                        | SessionRequest::Command { proof: Some(_), .. }
+                ),
+                "a request of the session came without the proof of its holder"
+            );
             let (what, value) = match &request {
                 SessionRequest::Renew { .. } => (
                     "renew",

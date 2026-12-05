@@ -38,6 +38,7 @@ use crate::server::raft_types::Snapshot;
 use crate::server::raft_types::SnapshotMeta;
 use crate::server::raft_types::StoredMembership;
 use crate::server::raft_types::TypeConfig;
+use crate::server::state_machine::ClaimPermissions;
 use crate::server::state_machine::Command;
 use crate::server::state_machine::CommandReply;
 use crate::server::state_machine::DirectoryState;
@@ -340,6 +341,13 @@ fn stage(
                     encode(&state.lease_policy())?,
                 );
             }
+            Effect::PermissionsChanged => {
+                batch.put_cf(
+                    column_family(db, META)?,
+                    state_keys::CLAIM_PERMISSIONS,
+                    encode(state.permissions())?,
+                );
+            }
             Effect::SessionChanged { session } => {
                 let Some(record) = state.session_record(session) else {
                     return Err(io::Error::new(
@@ -394,7 +402,11 @@ fn read_state(db: &DB) -> io::Result<DirectoryState> {
     }
     let cluster = read::<ClusterId>(db, META, state_keys::CLUSTER)?;
     let lease = read::<LeasePolicy>(db, META, state_keys::LEASE)?;
-    let mut state = DirectoryState::from_parts(cluster, lease, sessions, names);
+    // Absent while no permissions were given: every principal is then held to its
+    // capabilities alone, which is what the default says.
+    let permissions =
+        read::<ClaimPermissions>(db, META, state_keys::CLAIM_PERMISSIONS)?.unwrap_or_default();
+    let mut state = DirectoryState::from_parts(cluster, lease, sessions, names, permissions);
     if let Some(log_id) = last_applied {
         state.advance_to(log_id.index);
     }
@@ -454,12 +466,19 @@ mod tests {
     use openraft::storage::RaftStateMachine;
     use openraft::vote::RaftLeaderIdExt;
 
+    use crate::holder::BootKey;
     use crate::id::ClusterId;
+    use crate::id::CommandSeq;
     use crate::id::NodeId;
+    use crate::id::Principal;
+    use crate::id::Revision;
+    use crate::resource::Claim;
+    use crate::resource::ResourceName;
     use crate::server::raft_types::Entry;
     use crate::server::raft_types::TypeConfig;
     use crate::server::state_machine::Command;
     use crate::server::state_machine::LeasePolicy;
+    use crate::server::state_machine::SessionCommand;
     use crate::server::storage::FaultPlan;
 
     use super::DirectoryStateMachine;
@@ -507,5 +526,113 @@ mod tests {
         // Its own cluster's configuration is applied, and kept.
         apply(&mut store, configuration(1, own)).await.unwrap();
         assert_eq!(store.state().cluster(), Some(own));
+    }
+
+    /// The entry of `command` at `at`, as the leader of the first term wrote it.
+    fn entry_of(at: u64, command: Command) -> Entry {
+        Entry {
+            log_id: LogId::new(
+                <TypeConfig as RaftTypeConfig>::LeaderId::new_committed(1, NodeId::new(1)),
+                at,
+            ),
+            payload: EntryPayload::Normal(command),
+        }
+    }
+
+    /// Open the state machine of the cluster `own` under the directory of `directory`.
+    fn reopen(directory: &tempfile::TempDir, own: ClusterId) -> DirectoryStateMachine {
+        DirectoryStateMachine::open(directory.path(), own, Arc::new(FaultPlan::none()))
+            .expect("the state machine opens again")
+    }
+
+    #[tokio::test]
+    async fn the_permissions_and_the_binding_of_a_session_survive_a_restart() {
+        let own = ClusterId::mint();
+        let directory = tempfile::tempdir().expect("a directory for the state");
+        let writer = Principal::parse("writer").unwrap();
+        let archive = ResourceName::parse("example.archive.writer").unwrap();
+        let key = BootKey::from_seed([7; 32]);
+
+        {
+            let mut store = reopen(&directory, own);
+            apply(&mut store, configuration(1, own)).await.unwrap();
+            apply(
+                &mut store,
+                entry_of(
+                    2,
+                    Command::SetClaimPermissions {
+                        principal: writer.clone(),
+                        expected: None,
+                        grants: vec![Claim::exclusive(&archive)],
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+            let opened = entry_of(
+                3,
+                Command::Open {
+                    principal: writer.clone(),
+                    boot: crate::id::BootId::mint(),
+                    holder: Some(key.public()),
+                },
+            );
+            apply(&mut store, opened).await.unwrap();
+        }
+
+        // Everything the node kept is read back: which names the principal may claim,
+        // and the key its session is bound to. The key still proves the commands of the
+        // session after the restart.
+        let mut store = reopen(&directory, own);
+        let permissions = store.state().permissions();
+        assert_eq!(permissions.revision(), Some(Revision::new(2)));
+        assert_eq!(
+            permissions.grants(&writer),
+            Some(&[Claim::exclusive(&archive)].into_iter().collect())
+        );
+        let session = store.state().sessions().next().unwrap().session;
+        let claim = SessionCommand::AcquireAll {
+            claims: vec![Claim::exclusive(&archive)],
+        };
+        apply(
+            &mut store,
+            entry_of(
+                4,
+                Command::Session {
+                    session,
+                    principal: writer.clone(),
+                    seq: CommandSeq::FIRST,
+                    proof: Some(key.sign_command(session, CommandSeq::FIRST, &claim)),
+                    body: claim,
+                },
+            ),
+        )
+        .await
+        .unwrap();
+        // The grant is `Starting` until the holder reports ready: the member is read by
+        // inspection, which shows the principal and the key behind it.
+        let member = &store.state().inspect(&archive).unwrap().members[0];
+        assert_eq!(member.principal, writer);
+        assert_eq!(member.holder, Some(key.public()));
+    }
+
+    #[tokio::test]
+    async fn a_generation_written_before_permissions_existed_opens_with_none() {
+        let own = ClusterId::mint();
+        let directory = tempfile::tempdir().expect("a directory for the state");
+        {
+            let mut store = reopen(&directory, own);
+            apply(&mut store, configuration(1, own)).await.unwrap();
+        }
+
+        // No permissions were ever written to the generation: the node opens with none,
+        // and every principal is held to its capabilities alone.
+        let store = reopen(&directory, own);
+        let permissions = store.state().permissions();
+        assert_eq!(permissions.revision(), None);
+        assert_eq!(
+            permissions.grants(&Principal::parse("writer").unwrap()),
+            None
+        );
     }
 }

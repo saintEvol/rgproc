@@ -136,7 +136,7 @@ where
 }
 
 /// Read the state machine on its own worker, where no apply is in progress.
-async fn read<T: Send + 'static>(
+pub(super) async fn read<T: Send + 'static>(
     context: &ApiContext,
     read: impl FnOnce(&DirectoryState) -> T + Send + 'static,
 ) -> Result<T, Fatal<TypeConfig>> {

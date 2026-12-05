@@ -20,6 +20,7 @@ mod tests {
     use openraft::vote::RaftLeaderIdExt;
     use tempfile::TempDir;
 
+    use crate::holder::BootKey;
     use crate::id::BootId;
     use crate::id::ClusterId;
     use crate::id::CommandSeq;
@@ -86,12 +87,18 @@ mod tests {
     }
 
     /// The `AcquireAll` of `session` for the archive name, under the identity it was
-    /// first sent with.
-    fn claim(session: SessionId) -> Command {
+    /// first sent with and with the proof of the key the session is bound to.
+    fn claim(session: SessionId, key: &BootKey) -> Command {
+        let body = SessionCommand::AcquireAll {
+            claims: vec![Claim::exclusive(
+                &ResourceName::parse("example.archive.writer").unwrap(),
+            )],
+        };
         Command::Session {
             session,
             principal: Principal::parse("writer").unwrap(),
             seq: CommandSeq::FIRST,
+            proof: Some(key.sign_command(session, CommandSeq::FIRST, &body)),
             body: SessionCommand::AcquireAll {
                 claims: vec![Claim::exclusive(
                     &ResourceName::parse("example.archive.writer").unwrap(),
@@ -195,8 +202,9 @@ mod tests {
             let dir = TempDir::new().unwrap();
             let cluster = ClusterId::mint();
             let archive = ResourceName::parse("example.archive.writer").unwrap();
+            let key = BootKey::from_seed([5; 32]);
 
-            // A leader configured the cluster, opened a session and granted it the name.
+            // A leader configured the cluster, opened a session bound to a key, and granted it the name.
             let mut leader = DirectoryStateMachine::open(
                 dir.path().join("leader"),
                 cluster,
@@ -218,6 +226,7 @@ mod tests {
                 Command::Open {
                     principal: Principal::parse("writer").unwrap(),
                     boot: BootId::mint(),
+                    holder: Some(key.public()),
                 },
             )
             .await;
@@ -227,7 +236,7 @@ mod tests {
                 .next()
                 .expect("the session is open")
                 .session;
-            apply_at(&mut leader, 3, claim(session)).await;
+            apply_at(&mut leader, 3, claim(session, &key)).await;
             // The grant and the reply to keep for a resend are part of the state.
             let stored = leader.state().session_record(&session).unwrap().clone();
             let granted = leader.state().inspect(&archive);
@@ -242,14 +251,41 @@ mod tests {
             let state: &DirectoryState = restarted.state();
             assert_eq!(state.session_record(&session), Some(&stored));
             assert_eq!(state.inspect(&archive), granted);
+            // What the checkpoint says of who is behind the holder is what the leader
+            // said: the member is bound to the key of its session.
+            assert_eq!(
+                granted.as_ref().unwrap().members[0].holder,
+                Some(key.public())
+            );
 
-            // The command comes again under its original identity. The session keeps
-            // the record of its first application and the name keeps its one member.
-            apply_at(&mut restarted, 4, claim(session)).await;
+            // The command comes again under its original identity, with its proof. The
+            // session keeps the record of its first application and the name keeps its
+            // one member.
+            apply_at(&mut restarted, 4, claim(session, &key)).await;
             let state: &DirectoryState = restarted.state();
             assert_eq!(state.session_record(&session), Some(&stored));
             assert_eq!(state.inspect(&archive), granted);
             assert_eq!(state.revision(), Some(Revision::new(4)));
+
+            // Without the proof of the holder the restored session takes nothing: the
+            // binding travelled with the checkpoint.
+            apply_at(
+                &mut restarted,
+                5,
+                Command::Session {
+                    session,
+                    principal: Principal::parse("writer").unwrap(),
+                    seq: CommandSeq::FIRST.next(),
+                    proof: None,
+                    body: SessionCommand::Close,
+                },
+            )
+            .await;
+            assert_eq!(
+                restarted.state().session_record(&session),
+                Some(&stored),
+                "a command without the proof of the holder changes nothing"
+            );
         });
     }
 }

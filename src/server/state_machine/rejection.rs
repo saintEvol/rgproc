@@ -4,6 +4,7 @@ use serde::Serialize;
 use crate::endpoint::EndpointSlot;
 use crate::id::ClusterId;
 use crate::id::CommandSeq;
+use crate::id::Revision;
 use crate::id::SessionId;
 use crate::resource::GrantFence;
 use crate::resource::NameMode;
@@ -82,6 +83,23 @@ pub enum Rejection {
 
     /// The command violates the format of its own kind.
     InvalidRequest { reason: InvalidRequest },
+
+    /// A claim of the `AcquireAll` names a name, or a mode of it, that the permissions
+    /// do not grant the principal. The whole batch is refused and no name is taken.
+    ClaimNotPermitted { name: ResourceName, mode: NameMode },
+
+    /// The permissions changed since the caller read them. Nothing was made; this is the
+    /// position they are at.
+    StalePermissions { current: Option<Revision> },
+
+    /// Another key was offered for a session that is bound to one already. The binding
+    /// of a session is made once: whoever holds the certificate and knows the start id
+    /// still has to hold the private key of the start.
+    HolderMismatch,
+
+    /// A command or a renew of a session that is bound to a key came without a proof of
+    /// that key, or with one that another key made.
+    ProofInvalid,
 }
 
 impl Rejection {
@@ -105,7 +123,11 @@ impl Rejection {
             | Self::StaleFence { .. }
             | Self::StaleTarget { .. }
             | Self::ClaimSetFixed
-            | Self::InvalidRequest { .. } => false,
+            | Self::InvalidRequest { .. }
+            | Self::ClaimNotPermitted { .. }
+            | Self::StalePermissions { .. }
+            | Self::HolderMismatch
+            | Self::ProofInvalid => false,
         }
     }
 }
@@ -114,6 +136,8 @@ impl Rejection {
 mod tests {
     use crate::id::ClusterId;
     use crate::id::CommandSeq;
+    use crate::resource::NameMode;
+    use crate::resource::ResourceName;
     use crate::server::state_machine::InvalidRequest;
 
     use super::Rejection;
@@ -143,6 +167,13 @@ mod tests {
             Rejection::InvalidRequest {
                 reason: InvalidRequest::EmptyBatch,
             },
+            Rejection::ClaimNotPermitted {
+                name: ResourceName::parse("example.resource").unwrap(),
+                mode: NameMode::Exclusive,
+            },
+            Rejection::StalePermissions { current: None },
+            Rejection::HolderMismatch,
+            Rejection::ProofInvalid,
         ] {
             assert!(!other.is_fault_of_the_numbers(), "{other:?}");
         }

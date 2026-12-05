@@ -110,7 +110,8 @@ async fn run(raft: Raft) -> Result<(), Fatal<TypeConfig>> {
                             Effect::SessionRemoved { session } => leases.forget(session),
                             Effect::ClusterConfigured { .. }
                             | Effect::SessionChanged { .. }
-                            | Effect::NameChanged { .. } => {}
+                            | Effect::NameChanged { .. }
+                            | Effect::PermissionsChanged => {}
                         }
                     }
                 }

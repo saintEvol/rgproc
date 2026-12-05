@@ -24,6 +24,7 @@ use crate::protocol::PATH_COMMANDS;
 use crate::protocol::PATH_INSPECT;
 use crate::protocol::PATH_LEARNERS;
 use crate::protocol::PATH_MEMBERS;
+use crate::protocol::PATH_PERMISSIONS;
 use crate::protocol::PATH_SESSIONS;
 use crate::protocol::PATH_STATUS;
 use crate::protocol::PATH_VOTERS;
@@ -41,6 +42,7 @@ use super::api_context::ApiContext;
 use super::bootstrap_api;
 use super::command_api;
 use super::lookup_api;
+use super::permissions_api;
 use super::reply;
 use super::status_api;
 use super::watch_api;
@@ -137,7 +139,7 @@ async fn route(
     }
     let path = request.uri().path().to_owned();
     let needs = match path.as_str() {
-        PATH_BOOTSTRAP | PATH_LEARNERS | PATH_VOTERS => Some(Capability::Admin),
+        PATH_BOOTSTRAP | PATH_LEARNERS | PATH_VOTERS | PATH_PERMISSIONS => Some(Capability::Admin),
         _ => None,
     };
     if let Some(capability) = needs
@@ -166,6 +168,7 @@ async fn route(
         PATH_BOOTSTRAP => Ok(bootstrap_api::bootstrap(&context, &body).await),
         PATH_LEARNERS => Ok(admin_api::add_learner(&context, &body).await),
         PATH_VOTERS => Ok(admin_api::change_voters(&context, &body).await),
+        PATH_PERMISSIONS => Ok(permissions_api::claim_permissions(&context, &body).await),
         _ => Ok(http::reject(StatusCode::NOT_FOUND, "not found")),
     }
 }

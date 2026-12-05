@@ -8,6 +8,7 @@ mod authority;
 mod bootstrap_request;
 mod capability;
 mod change_voters_request;
+mod claim_permissions_request;
 mod group_reply;
 mod inspect_reply;
 mod inspect_request;
@@ -30,6 +31,7 @@ pub use authority::Authority;
 pub use bootstrap_request::BootstrapRequest;
 pub use capability::Capability;
 pub use change_voters_request::ChangeVotersRequest;
+pub use claim_permissions_request::ClaimPermissionsRequest;
 pub use group_reply::GroupReply;
 pub use inspect_reply::InspectReply;
 pub use inspect_request::InspectRequest;
@@ -67,3 +69,5 @@ pub(crate) const PATH_BOOTSTRAP: &str = "/v1/admin/bootstrap";
 pub(crate) const PATH_LEARNERS: &str = "/v1/admin/learners";
 /// Replace the set of voters.
 pub(crate) const PATH_VOTERS: &str = "/v1/admin/voters";
+/// Read the exact names a principal may claim, or replace them.
+pub(crate) const PATH_PERMISSIONS: &str = "/v1/admin/claim-permissions";

@@ -19,6 +19,7 @@
 pub mod cache;
 pub mod client;
 pub mod endpoint;
+pub mod holder;
 #[cfg(any(feature = "cache", feature = "server"))]
 pub(crate) mod https;
 pub mod id;

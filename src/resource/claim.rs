@@ -5,7 +5,7 @@ use crate::resource::NameMode;
 use crate::resource::ResourceName;
 
 /// One name a session asks to hold, and the mode it asks for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Claim {
     pub name: ResourceName,

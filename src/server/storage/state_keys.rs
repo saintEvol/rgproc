@@ -11,3 +11,6 @@ pub(crate) const CLUSTER: &str = "cluster";
 
 /// The lease policy of the cluster, written by `ConfigureCluster`.
 pub(crate) const LEASE: &str = "lease_policy";
+
+/// Which names each principal may claim, written by `SetClaimPermissions`.
+pub(crate) const CLAIM_PERMISSIONS: &str = "claim_permissions";

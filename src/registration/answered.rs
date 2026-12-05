@@ -16,6 +16,10 @@ pub(crate) enum Answered {
     Applied(CommandReply),
     /// The command is over for its callers with this result. The session goes on.
     Settled(Result<CommandReceipt, ClientError>),
+    /// The command is over for its callers with the error, and the directory took
+    /// nothing of it: it does not show the sender as the holder of the session. The
+    /// session goes on, and the next command is sent under the number of this one.
+    Unproven(ClientError),
     /// The command is over for its callers with this result, and the session ends for
     /// the reason.
     Over(Result<CommandReceipt, ClientError>, LostReason),
@@ -41,6 +45,13 @@ impl PendingCommand {
                 Err(ClientError::Lost(LostReason::Revoked)),
                 LostReason::Revoked,
             ),
+            // The proof of the holder did not show the sender as the holder. The
+            // directory refuses the command before it records anything of it, so the
+            // number of the command stays free: whoever failed the proof leaves it so
+            // for the holder.
+            CommandReply::Rejected(Rejection::ProofInvalid) => {
+                Answered::Unproven(ClientError::Rejected(Rejection::ProofInvalid))
+            }
             // A refusal the directory committed is final for the command.
             CommandReply::Rejected(rejection) => {
                 Answered::Settled(Err(ClientError::Rejected(rejection)))
@@ -110,6 +121,13 @@ mod tests {
             })
             .answered(at, CommandReply::Rejected(Rejection::Draining)),
             Answered::Settled(Err(ClientError::Rejected(Rejection::Draining)))
+        );
+        // A command whose proof does not show the holder is refused for good, and its
+        // number is left free: the next command is sent under it again.
+        assert_eq!(
+            command(SessionCommand::Drain)
+                .answered(at, CommandReply::Rejected(Rejection::ProofInvalid)),
+            Answered::Unproven(ClientError::Rejected(Rejection::ProofInvalid))
         );
         // The reply of another command is no answer to this one.
         assert!(matches!(

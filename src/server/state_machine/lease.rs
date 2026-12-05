@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::holder::HolderProof;
 use crate::id::Principal;
 use crate::id::RenewRound;
 use crate::id::Revision;
@@ -25,6 +26,7 @@ pub(super) fn renew(
     session: SessionId,
     principal: &Principal,
     round: RenewRound,
+    proof: Option<&HolderProof>,
     position: Revision,
 ) -> Transition {
     let Some(state) = sessions.get_mut(&session) else {
@@ -32,6 +34,10 @@ pub(super) fn renew(
     };
     if &state.principal != principal {
         return Transition::refused(Rejection::NotSessionOwner);
+    }
+    // As for a command: a session that is bound to a key renews only with a proof of it.
+    if !state.renew_proven(proof, round) {
+        return Transition::refused(Rejection::ProofInvalid);
     }
     if round.get() <= state.renew_round.get() {
         return Transition::unchanged(CommandReply::Renewed {

@@ -18,6 +18,7 @@ mod command_api;
 pub(super) mod forwarding;
 mod lookup_api;
 mod members;
+mod permissions_api;
 mod reply;
 mod status_api;
 mod step_refused;

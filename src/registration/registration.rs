@@ -10,6 +10,9 @@ use crate::client::DirectoryClient;
 use crate::client::OpenedSession;
 use crate::endpoint::EndpointSlot;
 use crate::endpoint::EndpointSpec;
+use crate::holder::ActivationProof;
+use crate::holder::HolderChallenge;
+use crate::holder::HolderKey;
 use crate::id::BootId;
 use crate::id::CommandSeq;
 use crate::id::EndpointId;
@@ -66,7 +69,12 @@ impl Registration {
         claims: Vec<Claim>,
         mut permit: RegistrationPermit,
     ) -> Result<Self, ClientError> {
-        let lease = opened.lease;
+        let OpenedSession {
+            session,
+            boot,
+            lease,
+            key,
+        } = opened;
         let deadline = first_sent.deadline_after(lease.admission_window());
         let gate = Gate::open_until(deadline);
         permit.bind(gate.clone());
@@ -82,8 +90,12 @@ impl Registration {
         );
         let driver = SessionDriver::new(
             client,
-            opened.session,
-            lease,
+            OpenedSession {
+                session,
+                boot,
+                lease,
+                key: key.clone(),
+            },
             incoming,
             deadline,
             CommandSeq::FIRST.next(),
@@ -125,8 +137,9 @@ impl Registration {
                 let _ = requests.try_send(DriverRequest::OwnsSession);
                 Ok(Self {
                     inner: Arc::new(RegistrationInner {
-                        session: opened.session,
-                        boot: opened.boot,
+                        session,
+                        boot,
+                        key,
                         grants: holds
                             .iter()
                             .map(|hold| (hold.name.clone(), hold.fence.clone()))
@@ -192,6 +205,34 @@ impl Registration {
     /// Every name the session holds with its fence, in the order of the `AcquireAll`.
     pub fn holds(&self) -> &[Hold] {
         &self.inner.holds
+    }
+
+    /// The public key the session is bound to. A lookup of a name the session holds
+    /// returns it with the holder.
+    pub fn holder_key(&self) -> HolderKey {
+        self.inner.key.public()
+    }
+
+    /// Prove that this registration is the holder of the grant `challenge` names: what
+    /// the resource that gave the challenge out checks with
+    /// [`verify_activation`](crate::holder::verify_activation).
+    ///
+    /// [`NotHeld`] when the session does not hold the name, or holds it under another
+    /// grant than the one the challenge names: the proof would show nothing a resource
+    /// accepts.
+    pub fn prove_activation(
+        &self,
+        challenge: &HolderChallenge,
+    ) -> Result<ActivationProof, NotHeld> {
+        if self.grant(&challenge.fence.name)? != &challenge.fence {
+            return Err(NotHeld {
+                name: challenge.fence.name.clone(),
+            });
+        }
+        Ok(self
+            .inner
+            .key
+            .prove_activation(challenge, self.inner.session, self.inner.boot))
     }
 
     /// The local admission gate of the session.

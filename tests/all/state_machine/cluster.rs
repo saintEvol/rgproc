@@ -23,6 +23,7 @@ fn no_session_opens_before_the_cluster_is_configured() {
     let mut fixture = DirectoryFixture::unconfigured();
 
     let refused = fixture.apply(Command::Open {
+        holder: None,
         principal: Principal::parse("writer-a").unwrap(),
         boot: BootId::mint(),
     });
@@ -81,12 +82,13 @@ fn the_first_open_of_a_start_mints_a_session_from_the_log_position() {
     let boot = BootId::mint();
 
     let opened = fixture.apply(Command::Open {
+        holder: None,
         principal: Principal::parse("writer-a").unwrap(),
         boot,
     });
     let opened_at = fixture.last_position();
 
-    let CommandReply::Opened { session, lease } = opened.reply else {
+    let CommandReply::Opened { session, lease, .. } = opened.reply else {
         panic!("the Open opens a session");
     };
     assert_eq!(
@@ -115,6 +117,7 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
     let principal = Principal::parse("writer-a").unwrap();
     let CommandReply::Opened { session, .. } = fixture
         .apply(Command::Open {
+            holder: None,
             principal: principal.clone(),
             boot,
         })
@@ -137,6 +140,7 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
     };
     let renew = |fixture: &mut DirectoryFixture, round: u64| {
         fixture.apply(Command::Renew {
+            proof: None,
             session,
             principal: principal.clone(),
             round: RenewRound::new(round),
@@ -154,6 +158,7 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
     // window of the directory for the session runs from this entry. This is a new
     // entry that observes the session, not the first `Open` applied over again.
     let repeated = fixture.apply(Command::Open {
+        holder: None,
         principal: principal.clone(),
         boot,
     });
@@ -161,7 +166,8 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
         repeated.reply,
         CommandReply::Opened {
             session,
-            lease: window(15)
+            lease: window(15),
+            holder: None
         }
     );
     let repeated_at = fixture.last_position();
@@ -195,6 +201,7 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
 
     // Another start, or another principal, is another session.
     let next_start = fixture.apply(Command::Open {
+        holder: None,
         principal,
         boot: BootId::mint(),
     });
@@ -202,6 +209,7 @@ fn a_repeated_open_for_the_same_start_returns_the_open_session_and_observes_it_a
         matches!(next_start.reply, CommandReply::Opened { session: other, .. } if other != session)
     );
     let next_principal = fixture.apply(Command::Open {
+        holder: None,
         principal: Principal::parse("writer-b").unwrap(),
         boot,
     });

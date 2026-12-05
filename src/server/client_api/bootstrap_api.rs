@@ -191,7 +191,7 @@ async fn configured_lease(context: &ApiContext) -> Result<Option<LeasePolicy>, F
 }
 
 /// The reply for an answer the cluster gave that no bootstrap should get.
-fn unexpected(what: impl std::fmt::Display) -> Reply {
+pub(super) fn unexpected(what: impl std::fmt::Display) -> Reply {
     tracing::error!("a bootstrap was not answered as it can be: {what}");
     http::reject(
         StatusCode::INTERNAL_SERVER_ERROR,

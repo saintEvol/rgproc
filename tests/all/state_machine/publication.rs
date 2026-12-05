@@ -6,8 +6,10 @@ use rgproc::endpoint::EndpointDescription;
 use rgproc::endpoint::EndpointProtocol;
 use rgproc::endpoint::EndpointSlot;
 use rgproc::endpoint::EndpointSpec;
+use rgproc::holder::BootKey;
 use rgproc::id::BootId;
 use rgproc::id::EndpointId;
+use rgproc::id::Principal;
 use rgproc::id::Target;
 use rgproc::resource::Claim;
 use rgproc::resource::GrantFence;
@@ -170,6 +172,9 @@ fn a_pure_resource_becomes_routable_with_no_endpoint_once_ready() {
             revision,
             session,
             boot: service.boot,
+            principal: Principal::parse("service-a").unwrap(),
+            phase: MemberPhase::Ready,
+            holder: fixture.key(session).map(BootKey::public),
             fence: service.fence.clone(),
             endpoints: vec![],
         }))

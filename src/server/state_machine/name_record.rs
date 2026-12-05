@@ -8,7 +8,6 @@ use crate::resource::NameMode;
 use crate::resource::ResourceName;
 
 use crate::server::state_machine::MemberRecord;
-use crate::server::state_machine::NameView;
 
 /// One name: its mode, which the first successful claim fixed, and its holders.
 ///
@@ -27,9 +26,5 @@ impl NameRecord {
             mode,
             members: BTreeMap::new(),
         }
-    }
-
-    pub(super) fn view(&self) -> NameView {
-        NameView::of(self)
     }
 }

@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::holder::HolderProof;
 use crate::id::ClusterId;
 use crate::id::CommandSeq;
 use crate::id::RenewRound;
@@ -20,6 +21,10 @@ pub enum SessionRequest {
         session: SessionId,
         seq: CommandSeq,
         body: SessionCommand,
+        /// The proof of the holder for this command. A session bound to a key takes the
+        /// command without it, or with one another key made, as `ProofInvalid`.
+        #[serde(default)]
+        proof: Option<HolderProof>,
     },
 
     /// Extend the lease by the round `round`.
@@ -27,6 +32,9 @@ pub enum SessionRequest {
         cluster: ClusterId,
         session: SessionId,
         round: RenewRound,
+        /// The proof of the holder for this renew, as for a command.
+        #[serde(default)]
+        proof: Option<HolderProof>,
     },
 }
 

@@ -32,6 +32,7 @@ pub(crate) async fn open(context: &ApiContext, caller: &PrincipalEntry, body: &[
         .client_write(Command::Open {
             principal: caller.principal.clone(),
             boot: request.boot,
+            holder: Some(request.holder),
         })
         .await;
     http::json(&written(result, context.cluster))
@@ -48,7 +49,11 @@ pub(crate) async fn command(context: &ApiContext, caller: &PrincipalEntry, body:
     }
     let command = match request {
         SessionRequest::Command {
-            session, seq, body, ..
+            session,
+            seq,
+            body,
+            proof,
+            ..
         } => {
             // Holding exclusive names and registering into groups are granted separately,
             // and decided here, before anything enters the log. Every claim of the batch
@@ -61,12 +66,19 @@ pub(crate) async fn command(context: &ApiContext, caller: &PrincipalEntry, body:
                 principal: caller.principal.clone(),
                 seq,
                 body,
+                proof,
             }
         }
-        SessionRequest::Renew { session, round, .. } => Command::Renew {
+        SessionRequest::Renew {
+            session,
+            round,
+            proof,
+            ..
+        } => Command::Renew {
             session,
             principal: caller.principal.clone(),
             round,
+            proof,
         },
     };
     let result = context.raft.client_write(command).await;

@@ -5,6 +5,7 @@ use tokio::time::Instant;
 
 use crate::client::DirectoryClient;
 use crate::client::ExchangeOutcome;
+use crate::holder::BootKey;
 use crate::id::CommandSeq;
 use crate::id::SessionId;
 use crate::protocol::SessionRequest;
@@ -34,17 +35,22 @@ const MOST_SENDS: usize = 4;
 /// across its await.
 pub(crate) async fn close_unattended(
     client: DirectoryClient,
+    holder: BootKey,
     session: SessionId,
     seq: CommandSeq,
     deadline: Instant,
 ) {
     let mut seq = seq;
     for _ in 0..MOST_SENDS {
+        // The close is a command of the session like any other: it carries the proof of
+        // the holder, made for the number it is sent under.
+        let proof = Some(holder.sign_command(session, seq, &SessionCommand::Close));
         let request = SessionRequest::Command {
             cluster: client.cluster(),
             session,
             seq,
             body: SessionCommand::Close,
+            proof,
         };
         match client.session_exchange(&request, deadline).await {
             ExchangeOutcome::Answered {

@@ -20,6 +20,7 @@ use crate::client::lookup_error::LookupError;
 use crate::client::seeds::seeds_of;
 use crate::client::transport::Transport;
 use crate::client::watch::Watch;
+use crate::holder::BootKey;
 use crate::id::BootId;
 use crate::id::ClusterId;
 use crate::protocol::GroupReply;
@@ -139,6 +140,13 @@ impl DirectoryClient {
     /// Open a session for `boot`, claim `claims` for it in one command, and drive the
     /// session from there.
     ///
+    /// The session is bound to a signing key that exists in this process alone, one per
+    /// process start and cluster, minted before the `Open` is first sent. Every command
+    /// and renew the driver sends carries a proof made with it, and
+    /// [`Registration::prove_activation`] answers a challenge of a resource with it.
+    /// [`Registration::holder_key`] is its public half, which a lookup of a held name
+    /// returns.
+    ///
     /// The first grant is valid locally only while the admission window, three fifths
     /// of the window of the lease, counts from the moment the `Open` is first sent,
     /// taken just before the send.
@@ -179,8 +187,9 @@ impl DirectoryClient {
         claims: impl IntoIterator<Item = Claim>,
     ) -> Result<Registration, ClientError> {
         let permit = RegistrationPermit::acquire(self.cluster(), boot)?;
+        let key = BootKey::for_start(self.cluster(), boot);
         let first_sent = LeaseClock.now();
-        let opened = self.open_session(boot).await?;
+        let opened = self.open_session(boot, &key).await?;
         Registration::acquire(
             self.clone(),
             opened,
@@ -272,26 +281,53 @@ impl DirectoryClient {
         lookup(Arc::clone(&self.transport), PATH_INSPECT, &request).await
     }
 
-    /// Open a session for the authenticated principal and `boot`.
+    /// Open a session for the authenticated principal and `boot`, bound to the public
+    /// half of `key`.
     ///
     /// A repeated `Open` returns the session that is already open and observes it
     /// anew, as a renew does, so an attempt whose reply was lost is simply sent again.
-    pub(crate) async fn open_session(&self, boot: BootId) -> Result<OpenedSession, ClientError> {
+    /// The session keeps the key it was bound by: an `Open` that offers another one is
+    /// refused ([`Rejection::HolderMismatch`]), so a start sends none but its own.
+    ///
+    /// [`Rejection::HolderMismatch`]: crate::server::state_machine::Rejection::HolderMismatch
+    pub(crate) async fn open_session(
+        &self,
+        boot: BootId,
+        key: &BootKey,
+    ) -> Result<OpenedSession, ClientError> {
+        let public = key.public();
         let request = OpenRequest {
             cluster: self.cluster(),
             boot,
+            holder: public,
         };
         let outcome: ExchangeOutcome<CommandReply> =
             exchange(&self.transport, PATH_SESSIONS, &request).await;
         match outcome {
             ExchangeOutcome::Answered {
-                value: CommandReply::Opened { session, lease },
+                value:
+                    CommandReply::Opened {
+                        session,
+                        lease,
+                        holder,
+                    },
                 ..
-            } => Ok(OpenedSession {
-                session,
-                boot,
-                lease,
-            }),
+            } => {
+                // A node that opened the session without binding the key leaves it a
+                // session nothing can prove itself with. That is not the session this
+                // process asked for, and it is said here rather than found at a resource.
+                if holder != Some(public) {
+                    return Err(ClientError::Protocol(
+                        "the node opened the session without binding the holder key".into(),
+                    ));
+                }
+                Ok(OpenedSession {
+                    session,
+                    boot,
+                    lease,
+                    key: key.clone(),
+                })
+            }
             ExchangeOutcome::Answered {
                 value: CommandReply::Rejected(rejection),
                 ..

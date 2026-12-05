@@ -11,6 +11,9 @@ use tokio::time::Instant;
 use crate::client::ClientError;
 use crate::client::DirectoryClient;
 use crate::client::ExchangeOutcome;
+use crate::client::OpenedSession;
+use crate::holder::BootKey;
+use crate::id::BootId;
 use crate::id::CommandSeq;
 use crate::id::SessionId;
 use crate::protocol::Refusal;
@@ -56,8 +59,12 @@ fn driver_over(
     let deadline = LeaseClock.now().deadline_after(window);
     SessionDriver::new(
         client,
-        session,
-        LeasePolicy::new(window).expect("a window of sixty seconds"),
+        OpenedSession {
+            session,
+            boot: BootId::mint(),
+            lease: LeasePolicy::new(window).expect("a window of sixty seconds"),
+            key: BootKey::generate(),
+        },
         incoming,
         deadline,
         CommandSeq::FIRST.next(),

@@ -77,6 +77,12 @@ impl SessionDriver {
                             }
                             self.settle_command(pending, outcome)
                         }
+                        // The directory took nothing of the command, as when no node
+                        // did: its number is given back.
+                        Answered::Unproven(error) => {
+                            self.not_taken(&pending);
+                            self.settle_command(pending, Err(error));
+                        }
                         Answered::Over(outcome, reason) => {
                             self.settle_command(pending, outcome);
                             self.end(reason);

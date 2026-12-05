@@ -28,4 +28,7 @@ pub enum Effect {
     /// The record of the name changed: members, phases, endpoints, or the name itself
     /// was removed with its last member.
     NameChanged { name: ResourceName },
+
+    /// The permissions changed: the grants of a principal were replaced.
+    PermissionsChanged,
 }

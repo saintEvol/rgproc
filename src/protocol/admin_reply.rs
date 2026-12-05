@@ -2,6 +2,9 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::id::NodeId;
+use crate::id::Revision;
+use crate::resource::Claim;
+use crate::server::state_machine::InvalidRequest;
 use crate::server::state_machine::LeasePolicy;
 
 /// The answer to a management request.
@@ -45,4 +48,21 @@ pub enum AdminReply {
     /// Raft refuses to begin with. Adding a learner with such an address is refused the
     /// same way too.
     MembershipRefused { reason: String },
+
+    /// The exact names a principal may claim, as the cluster keeps them. `grants` is
+    /// `None` when the permissions do not name the principal: it is held to its
+    /// capabilities alone. `revision` is the log position of the entry that last changed
+    /// the permissions, or `None` when none did.
+    Permissions {
+        revision: Option<Revision>,
+        grants: Option<Vec<Claim>>,
+    },
+
+    /// The permissions changed since the caller read them, and nothing was made. This is
+    /// the position they are at: read again, and send the change with that one.
+    StalePermissions { current: Option<Revision> },
+
+    /// The grants of a replacement are no set the directory keeps, as a name given
+    /// twice. Nothing was made.
+    InvalidPermissions { reason: InvalidRequest },
 }

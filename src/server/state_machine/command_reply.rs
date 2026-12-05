@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::endpoint::EndpointSlot;
 use crate::endpoint::EndpointSpec;
+use crate::holder::HolderKey;
 use crate::id::Revision;
 use crate::id::SessionId;
 use crate::resource::Hold;
@@ -22,6 +23,8 @@ pub enum CommandReply {
     Opened {
         session: SessionId,
         lease: LeasePolicy,
+        /// The key the session is bound to, if it is bound to one.
+        holder: Option<HolderKey>,
     },
 
     /// Every name of the `AcquireAll` is granted and in `Starting`.
@@ -61,6 +64,12 @@ pub enum CommandReply {
     Closed,
 
     ClusterConfigured,
+
+    /// The permissions of a principal are as the `SetClaimPermissions` asked. They were
+    /// made so at `revision`, or were so already: a request sent again changes nothing.
+    PermissionsSet {
+        revision: Option<Revision>,
+    },
 
     /// The entry carried no session command: it changed the membership of the cluster,
     /// or nothing. A management request or the leader alone produces such an entry, and
@@ -116,6 +125,9 @@ impl fmt::Display for CommandReply {
             Self::Drained => write!(f, "Drained"),
             Self::Closed => write!(f, "Closed"),
             Self::ClusterConfigured => write!(f, "ClusterConfigured"),
+            Self::PermissionsSet { revision } => {
+                write!(f, "PermissionsSet(at {revision:?})")
+            }
             Self::NoCommand => write!(f, "NoCommand"),
             Self::Rejected(rejection) => write!(f, "Rejected({rejection:?})"),
         }
@@ -203,7 +215,11 @@ mod tests {
         let session = SessionId::from_log_position(ClusterId::mint(), 1);
         let lease = LeasePolicy::new(Duration::from_secs(15)).unwrap();
         let no_answers = [
-            CommandReply::Opened { session, lease },
+            CommandReply::Opened {
+                session,
+                lease,
+                holder: None,
+            },
             CommandReply::Renewed {
                 revision: Revision::new(3),
             },

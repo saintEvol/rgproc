@@ -2,6 +2,7 @@ use tokio::time::Instant;
 
 use crate::client::DirectoryClient;
 use crate::client::ExchangeOutcome;
+use crate::holder::BootKey;
 use crate::id::SessionId;
 use crate::protocol::SessionRequest;
 use crate::registration::pending_command::PendingCommand;
@@ -23,17 +24,22 @@ impl Inflight {
     pub(crate) fn start_exchange(
         &mut self,
         client: &DirectoryClient,
+        holder: &BootKey,
         session: SessionId,
         deadline: Instant,
     ) {
         let cluster = client.cluster();
         match self {
             Self::Command(pending) if pending.exchange.is_none() => {
+                // The proof is made for the content of the command, so an attempt that
+                // is sent again carries a proof of the same command.
+                let proof = Some(holder.sign_command(session, pending.seq, &pending.body));
                 let request = SessionRequest::Command {
                     cluster,
                     session,
                     seq: pending.seq,
                     body: pending.body.clone(),
+                    proof,
                 };
                 let client = client.clone();
                 pending.exchange = Some(Box::pin(async move {
@@ -41,10 +47,12 @@ impl Inflight {
                 }));
             }
             Self::Renew(renew) if renew.exchange.is_none() => {
+                let proof = Some(holder.sign_renew(session, renew.round));
                 let request = SessionRequest::Renew {
                     cluster,
                     session,
                     round: renew.round,
+                    proof,
                 };
                 let client = client.clone();
                 renew.exchange = Some(Box::pin(async move {
@@ -86,6 +94,7 @@ mod tests {
     use tokio::time::Instant;
 
     use crate::client::DirectoryClient;
+    use crate::holder::BootKey;
     use crate::id::CommandSeq;
     use crate::id::RenewRound;
     use crate::id::SessionId;
@@ -129,6 +138,7 @@ mod tests {
     #[tokio::test]
     async fn an_item_is_given_one_attempt_and_keeps_it() {
         let client = DirectoryClient::reaching_nobody();
+        let holder = BootKey::generate();
         let session = SessionId::from_log_position(client.cluster(), 1);
         let (reply, _kept) = oneshot::channel();
         let command = PendingCommand::new(
@@ -144,10 +154,10 @@ mod tests {
             // gives one: a new attempt each turn would start over each time, and never
             // come to anything.
             let until = Instant::now() + Duration::from_secs(1);
-            item.start_exchange(&client, session, until);
+            item.start_exchange(&client, &holder, session, until);
             let first = attempt_of(&item);
             assert!(first.is_some());
-            item.start_exchange(&client, session, until);
+            item.start_exchange(&client, &holder, session, until);
             assert_eq!(attempt_of(&item), first, "the attempt under way is kept");
         }
     }

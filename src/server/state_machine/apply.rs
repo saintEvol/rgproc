@@ -1,5 +1,7 @@
 //! Applying one log entry to the directory state.
 
+use crate::holder::HolderKey;
+use crate::holder::HolderProof;
 use crate::id::BootId;
 use crate::id::CommandSeq;
 use crate::id::Principal;
@@ -22,6 +24,7 @@ use crate::server::state_machine::acquisition;
 use crate::server::state_machine::cluster;
 use crate::server::state_machine::directory_state::DirectoryState;
 use crate::server::state_machine::lease;
+use crate::server::state_machine::permissions;
 use crate::server::state_machine::publishing;
 use crate::server::state_machine::session_lifecycle;
 use crate::server::state_machine::transition::Transition;
@@ -31,18 +34,31 @@ impl DirectoryState {
     pub fn apply(&mut self, log_position: u64, command: &Command) -> Applied {
         let position = Revision::new(log_position);
         let transition = match command {
-            Command::Open { principal, boot } => self.open(principal, *boot, position),
+            Command::Open {
+                principal,
+                boot,
+                holder,
+            } => self.open(principal, *boot, *holder, position),
             Command::Session {
                 session,
                 principal,
                 seq,
                 body,
-            } => self.session(*session, principal, *seq, body, position),
+                proof,
+            } => self.session(*session, principal, *seq, body, proof.as_ref(), position),
             Command::Renew {
                 session,
                 principal,
                 round,
-            } => lease::renew(&mut self.sessions, *session, principal, *round, position),
+                proof,
+            } => lease::renew(
+                &mut self.sessions,
+                *session,
+                principal,
+                *round,
+                proof.as_ref(),
+                position,
+            ),
             Command::ExpireIf {
                 session,
                 expected_renew_revision,
@@ -50,6 +66,17 @@ impl DirectoryState {
             Command::ConfigureCluster { cluster, lease } => {
                 cluster::configure(&mut self.cluster, &mut self.lease, *cluster, *lease)
             }
+            Command::SetClaimPermissions {
+                principal,
+                expected,
+                grants,
+            } => permissions::set(
+                &mut self.permissions,
+                principal,
+                *expected,
+                grants,
+                position,
+            ),
         };
         self.last_applied = Some(position);
         Applied::new(transition.reply, transition.effects)
@@ -71,9 +98,20 @@ impl DirectoryState {
     /// the first rounds of the new driver would pass for duplicates, extending nothing
     /// while its caller counts them as confirmations.
     ///
-    /// The SDK reserves the process start before issuing this command. A retry of
-    /// `Open` therefore belongs to the one driver for that start.
-    fn open(&mut self, principal: &Principal, boot: BootId, position: Revision) -> Transition {
+    /// The SDK reserves the process start before issuing this command, and its key with
+    /// it. A retry of `Open` therefore belongs to the one driver for that start, and
+    /// presents the key the first send did.
+    ///
+    /// The binding of a session is made once. An `Open` that offers another key for a
+    /// session that is bound already is refused: whoever presents the certificate and
+    /// knows the start id is not thereby the process that opened the session.
+    fn open(
+        &mut self,
+        principal: &Principal,
+        boot: BootId,
+        holder: Option<HolderKey>,
+        position: Revision,
+    ) -> Transition {
         let Some((cluster, lease)) = self.cluster.zip(self.lease) else {
             return Transition::refused(Rejection::NotConfigured);
         };
@@ -84,10 +122,26 @@ impl DirectoryState {
             .find(|session| &session.principal == principal && session.boot == boot)
         {
             let session = existing.id;
+            if let Some(offered) = holder {
+                match existing.holder {
+                    Some(bound) if bound != offered => {
+                        return Transition::refused(Rejection::HolderMismatch);
+                    }
+                    Some(_) => {}
+                    // A session from before sessions were bound takes the key of the
+                    // first repeated `Open` that presents one. From then on it is bound.
+                    None => existing.holder = Some(offered),
+                }
+            }
+            let bound = existing.holder;
             existing.renew_revision = position;
             existing.renew_round = RenewRound::BEFORE_FIRST;
             return Transition::changed(
-                CommandReply::Opened { session, lease },
+                CommandReply::Opened {
+                    session,
+                    lease,
+                    holder: bound,
+                },
                 vec![
                     Effect::SessionChanged { session },
                     Effect::LeaseObserved {
@@ -103,10 +157,14 @@ impl DirectoryState {
         let id = SessionId::from_log_position(cluster, position.get());
         self.sessions.insert(
             id,
-            SessionState::opened(id, principal.clone(), boot, position),
+            SessionState::opened(id, principal.clone(), boot, holder, position),
         );
         Transition::changed(
-            CommandReply::Opened { session: id, lease },
+            CommandReply::Opened {
+                session: id,
+                lease,
+                holder,
+            },
             vec![
                 Effect::SessionChanged { session: id },
                 Effect::LeaseObserved {
@@ -124,6 +182,7 @@ impl DirectoryState {
         principal: &Principal,
         seq: CommandSeq,
         body: &SessionCommand,
+        proof: Option<&HolderProof>,
         position: Revision,
     ) -> Transition {
         let fingerprint = CommandFingerprint::of(body);
@@ -133,6 +192,12 @@ impl DirectoryState {
             };
             if &state.principal != principal {
                 return Transition::refused(Rejection::NotSessionOwner);
+            }
+            // A session the directory holds a binding for takes nothing without a proof
+            // of that binding. It is asked for before anything is recorded: whoever fails
+            // it leaves the number of the command free for the holder.
+            if !state.command_proven(proof, seq, body) {
+                return Transition::refused(Rejection::ProofInvalid);
             }
             let current = state
                 .last_command
@@ -222,9 +287,14 @@ impl DirectoryState {
                 )
             }
             SessionCommand::AcquireAll { claims } => match self.cluster {
-                Some(cluster) => {
-                    acquisition::acquire_all(&mut self.names, state, cluster, position, claims)
-                }
+                Some(cluster) => acquisition::acquire_all(
+                    &mut self.names,
+                    &self.permissions,
+                    state,
+                    cluster,
+                    position,
+                    claims,
+                ),
                 None => Transition::refused(Rejection::NotConfigured),
             },
             SessionCommand::Ready { publications } => {

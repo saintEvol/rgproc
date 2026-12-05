@@ -6,11 +6,9 @@ use serde::Serialize;
 use crate::endpoint::EndpointSlot;
 use crate::endpoint::EndpointSpec;
 use crate::id::BootId;
-use crate::id::Revision;
 use crate::id::SessionId;
 use crate::resource::GrantFence;
 
-use crate::server::state_machine::Located;
 use crate::server::state_machine::MemberPhase;
 
 /// One session's hold on one name.
@@ -39,9 +37,5 @@ impl MemberRecord {
     /// Whether `whereis` and `members` return this member.
     pub(super) fn is_routable(&self) -> bool {
         self.phase == MemberPhase::Ready
-    }
-
-    pub(super) fn locate(&self, revision: Revision) -> Located {
-        Located::of(self, revision)
     }
 }

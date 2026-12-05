@@ -23,6 +23,8 @@ use tokio::time::Instant;
 use crate::client::ClientError;
 use crate::client::DirectoryClient;
 use crate::client::LostReason;
+use crate::client::OpenedSession;
+use crate::holder::BootKey;
 use crate::id::CommandSeq;
 use crate::id::RenewRound;
 use crate::id::SessionId;
@@ -51,6 +53,9 @@ pub(crate) struct SessionDriver {
     client: DirectoryClient,
     session: SessionId,
     lease: LeasePolicy,
+    /// The key the session is bound to. Every request the driver sends for the session
+    /// carries a proof made with it.
+    holder: BootKey,
     gate: Gate,
     clock: LeaseClock,
     requests: mpsc::Receiver<DriverRequest>,
@@ -86,18 +91,19 @@ impl SessionDriver {
     /// holder.
     pub(crate) fn new(
         client: DirectoryClient,
-        session: SessionId,
-        lease: LeasePolicy,
+        opened: OpenedSession,
         requests: mpsc::Receiver<DriverRequest>,
         deadline: LeaseDeadline,
         next_seq: CommandSeq,
         shared: SessionShared,
     ) -> Self {
         let SessionShared { gate, drains, end } = shared;
+        let lease = opened.lease;
         Self {
             client,
-            session,
+            session: opened.session,
             lease,
+            holder: opened.key,
             gate,
             drains,
             ended: end,
@@ -174,6 +180,7 @@ impl SessionDriver {
         if closing {
             close_unattended(
                 self.client.clone(),
+                self.holder.clone(),
                 self.session,
                 self.next_seq,
                 Instant::now() + self.client.operation_timeout(),
@@ -254,7 +261,7 @@ impl SessionDriver {
             (Instant::now() + self.client.operation_timeout()).min(self.deadline.monotonic);
         let session = self.session;
         if let Some(inflight) = self.inflight.as_mut() {
-            inflight.start_exchange(&self.client, session, deadline);
+            inflight.start_exchange(&self.client, &self.holder, session, deadline);
         }
     }
 

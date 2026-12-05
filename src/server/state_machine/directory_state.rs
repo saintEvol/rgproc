@@ -9,9 +9,12 @@ use crate::id::SessionId;
 use crate::resource::NameMode;
 use crate::resource::ResourceName;
 
+use crate::server::state_machine::ClaimPermissions;
 use crate::server::state_machine::DirectoryView;
 use crate::server::state_machine::LeasePolicy;
 use crate::server::state_machine::Located;
+use crate::server::state_machine::MemberRecord;
+use crate::server::state_machine::MemberView;
 use crate::server::state_machine::ModeMismatch;
 use crate::server::state_machine::NameRecord;
 use crate::server::state_machine::NameView;
@@ -32,6 +35,7 @@ pub struct DirectoryState {
     pub(super) last_applied: Option<Revision>,
     pub(super) sessions: BTreeMap<SessionId, SessionState>,
     pub(super) names: Names,
+    pub(super) permissions: ClaimPermissions,
 }
 
 impl DirectoryState {
@@ -47,6 +51,7 @@ impl DirectoryState {
         lease: Option<LeasePolicy>,
         sessions: BTreeMap<SessionId, SessionState>,
         names: Names,
+        permissions: ClaimPermissions,
     ) -> Self {
         Self {
             cluster,
@@ -54,6 +59,7 @@ impl DirectoryState {
             last_applied: None,
             sessions,
             names,
+            permissions,
         }
     }
 
@@ -84,6 +90,11 @@ impl DirectoryState {
         self.names.get(name)
     }
 
+    /// Which names each principal may claim, beyond what its capabilities allow.
+    pub fn permissions(&self) -> &ClaimPermissions {
+        &self.permissions
+    }
+
     /// Every open session, with the log position its lease was last observed at.
     pub fn sessions(&self) -> impl Iterator<Item = SessionView> + '_ {
         self.sessions.values().map(SessionView::of)
@@ -95,13 +106,17 @@ impl DirectoryState {
             cluster: self.cluster,
             revision: self.last_applied,
             lease: self.lease,
-            names: self.names.values().map(NameRecord::view).collect(),
+            names: self
+                .names
+                .values()
+                .map(|record| self.name_view(record))
+                .collect(),
         }
     }
 
     /// One name with every holder and its phase.
     pub fn inspect(&self, name: &ResourceName) -> Option<NameView> {
-        self.names.get(name).map(NameView::of)
+        self.names.get(name).map(|record| self.name_view(record))
     }
 
     /// The ready holder of an exclusive name.
@@ -118,7 +133,7 @@ impl DirectoryState {
                 .members
                 .values()
                 .find(|member| member.is_routable())
-                .map(|member| member.locate(self.read_revision()))),
+                .and_then(|member| self.locate(member, self.read_revision()))),
         }
     }
 
@@ -133,7 +148,7 @@ impl DirectoryState {
                 .members
                 .values()
                 .filter(|member| member.is_routable())
-                .map(|member| member.locate(self.read_revision()))
+                .filter_map(|member| self.locate(member, self.read_revision()))
                 .collect()),
         }
     }
@@ -142,5 +157,35 @@ impl DirectoryState {
     /// so this is the real position whenever a lookup returns one.
     fn read_revision(&self) -> Revision {
         self.last_applied.unwrap_or(Revision::BEFORE_ANY)
+    }
+
+    /// The name with every holder, each with the principal and the key of the session
+    /// behind it.
+    ///
+    /// A member is left out whose session is not open. No transition leaves one: the
+    /// session of a member ends in the entry that releases its names.
+    fn name_view(&self, record: &NameRecord) -> NameView {
+        NameView {
+            name: record.name.clone(),
+            mode: record.mode,
+            members: record
+                .members
+                .values()
+                .filter_map(|member| {
+                    Some(MemberView::of(member, self.sessions.get(&member.session)?))
+                })
+                .collect(),
+        }
+    }
+
+    /// The holder as a lookup returns it, with the principal and the key of the session
+    /// behind it. `None` for a member whose session is not open, which no transition
+    /// leaves.
+    fn locate(&self, member: &MemberRecord, revision: Revision) -> Option<Located> {
+        Some(Located::of(
+            member,
+            self.sessions.get(&member.session)?,
+            revision,
+        ))
     }
 }

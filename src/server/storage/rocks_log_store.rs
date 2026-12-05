@@ -361,6 +361,7 @@ mod tests {
                 session: SessionId::from_log_position(ClusterId::mint(), 1),
                 principal: Principal::parse("writer").unwrap(),
                 seq: CommandSeq::FIRST,
+                proof: None,
                 body: SessionCommand::Ready {
                     publications: (0..publications)
                         .map(|_| Publication {

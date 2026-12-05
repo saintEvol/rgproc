@@ -220,6 +220,24 @@ fn a_close_that_waits_behind_another_command_does_not_keep_the_renew_back() {
     assert_eq!(driver.next_seq, CommandSeq::FIRST);
 }
 
+#[test]
+fn a_command_refused_for_its_proof_leaves_its_number_free_and_the_session_goes_on() {
+    let asked = DrainIntents::default();
+    let (mut driver, mut heard) = driver_of(suspend(), &asked);
+
+    // The directory refused the command for good: the sender did not show itself as
+    // the holder. The caller hears it, the session is not over, and the number of the
+    // command is free: were it spent, every command after it would skip ahead.
+    driver.on_outcome(refused(Rejection::ProofInvalid));
+    assert_eq!(
+        told(&mut heard),
+        Some(Err(ClientError::Rejected(Rejection::ProofInvalid)))
+    );
+    assert!(driver.inflight.is_none());
+    assert_eq!(driver.end, None);
+    assert_eq!(driver.next_seq, CommandSeq::FIRST);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_answer_in_hand_as_the_renew_falls_due_is_used_before_the_renew() {
     let (mut driver, requests) =

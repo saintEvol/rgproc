@@ -11,16 +11,22 @@ use crate::client::SharedTransport;
 use crate::client::admin_error::AdminError;
 use crate::client::exchange::exchange;
 use crate::client::exchange::exchange_attempts;
+use crate::client::principal_permissions::PrincipalPermissions;
 use crate::id::ClusterId;
 use crate::id::NodeId;
+use crate::id::Principal;
+use crate::id::Revision;
 use crate::protocol::AddLearnerRequest;
 use crate::protocol::AdminReply;
 use crate::protocol::BootstrapRequest;
 use crate::protocol::ChangeVotersRequest;
+use crate::protocol::ClaimPermissionsRequest;
 use crate::protocol::PATH_BOOTSTRAP;
 use crate::protocol::PATH_LEARNERS;
+use crate::protocol::PATH_PERMISSIONS;
 use crate::protocol::PATH_VOTERS;
 use crate::protocol::VoterEndpoint;
+use crate::resource::Claim;
 use crate::server::state_machine::LeasePolicy;
 
 /// How long one attempt waits for a request a node works on for long before it
@@ -192,6 +198,59 @@ impl AdminClient {
         .await;
         match self.heard(outcome)? {
             AdminReply::VotersChanged { voters } => Ok(voters),
+            refused => Err(AdminError::Refused(refused)),
+        }
+    }
+
+    /// The exact names `principal` may claim, as the cluster keeps them.
+    ///
+    /// `grants` is `None` when the permissions do not name the principal: it is then
+    /// held to its capabilities alone, and claims what they allow. The `revision` is
+    /// what a change of the grants names as the position it read.
+    pub async fn claim_permissions(
+        &self,
+        principal: &Principal,
+    ) -> Result<PrincipalPermissions, AdminError> {
+        let request = ClaimPermissionsRequest::Read {
+            cluster: self.cluster(),
+            principal: principal.clone(),
+        };
+        match self.send(PATH_PERMISSIONS, &request).await? {
+            AdminReply::Permissions { revision, grants } => {
+                Ok(PrincipalPermissions { revision, grants })
+            }
+            refused => Err(AdminError::Refused(refused)),
+        }
+    }
+
+    /// Make `grants` the exact names `principal` may claim, and nothing else.
+    ///
+    /// A principal the permissions name may claim exactly what they grant it: a batch
+    /// with any other name, or with a granted name in another mode, is refused whole
+    /// and takes no name. An empty `grants` makes the principal claim nothing. The
+    /// permissions say nothing of names already held.
+    ///
+    /// The change is made only while the permissions are at `expected_revision`, the
+    /// position a read or an earlier change answered, or `None` before any change. One
+    /// that arrives late is refused with [`AdminReply::StalePermissions`] and changes
+    /// nothing: read again and send it with that position. A request sent again after
+    /// its reply was lost is answered with the permissions as they are.
+    pub async fn set_claim_permissions(
+        &self,
+        principal: &Principal,
+        expected_revision: Option<Revision>,
+        grants: impl IntoIterator<Item = Claim>,
+    ) -> Result<PrincipalPermissions, AdminError> {
+        let request = ClaimPermissionsRequest::Replace {
+            cluster: self.cluster(),
+            principal: principal.clone(),
+            expected_revision,
+            grants: grants.into_iter().collect(),
+        };
+        match self.send(PATH_PERMISSIONS, &request).await? {
+            AdminReply::Permissions { revision, grants } => {
+                Ok(PrincipalPermissions { revision, grants })
+            }
             refused => Err(AdminError::Refused(refused)),
         }
     }

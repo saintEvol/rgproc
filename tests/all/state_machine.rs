@@ -2,6 +2,8 @@
 
 mod acquisition;
 mod cluster;
+mod holder;
 mod lease;
+mod permissions;
 mod publication;
 mod sequencing;
