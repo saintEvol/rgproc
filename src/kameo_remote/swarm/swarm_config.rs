@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use libp2p::Multiaddr;
 use libp2p::PeerId;
@@ -20,9 +21,21 @@ pub struct SwarmConfig {
     /// The peers this node connects to and accepts connections from. Every other peer
     /// is refused: the key of a peer is what authenticates a node.
     pub trusted_peers: Vec<PeerId>,
+    /// How long one request may take on the wire, on either side of it: a caller
+    /// waiting for the reply of an ask, or a receiver waiting for its actor to
+    /// answer. An ask that agrees to wait longer through `reply_timeout` is cut
+    /// off here first, and its reply is lost for the caller; an actor of this
+    /// node that answers later than this sends its reply to nobody. It has to
+    /// cover the longest wait any caller asks for, and the longest any actor of
+    /// this node takes to answer.
+    pub request_timeout: Duration,
 }
 
 impl SwarmConfig {
+    /// The request timeout unless a configuration names one: what the messaging
+    /// of Kameo starts with.
+    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
     /// Whether the configuration can start a swarm.
     pub(super) fn validate(&self) -> Result<(), SwarmError> {
         if self.listen.is_empty() {
@@ -35,6 +48,12 @@ impl SwarmConfig {
         if self.advertised.is_empty() && self.listen.iter().any(names_every_interface) {
             return Err(SwarmError::InvalidConfig(
                 "the swarm listens on an address that names every interface: say in `advertised` where other nodes reach this one".into(),
+            ));
+        }
+        // No request is answered at once: with no time to take, none could be.
+        if self.request_timeout.is_zero() {
+            return Err(SwarmError::InvalidConfig(
+                "the request timeout is zero: no request could take its time".into(),
             ));
         }
         Ok(())

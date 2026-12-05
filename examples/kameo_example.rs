@@ -9,6 +9,7 @@ pub use swarm_files::SwarmFiles;
 
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
 
 use libp2p::Multiaddr;
 use libp2p::PeerId;
@@ -49,8 +50,12 @@ pub fn connect(config: &ExampleConfig) -> Result<DirectoryClient, String> {
     Ok(client)
 }
 
-/// Start the Kameo swarm of the configuration.
-pub async fn start_swarm(config: &ExampleConfig) -> Result<KameoSwarm, String> {
+/// Start the Kameo swarm of the configuration. One request may take
+/// `request_timeout` on the wire.
+pub async fn start_swarm(
+    config: &ExampleConfig,
+    request_timeout: Duration,
+) -> Result<KameoSwarm, String> {
     let mut trusted = Vec::new();
     for peer in &config.swarm.trusted {
         trusted.push(
@@ -68,6 +73,7 @@ pub async fn start_swarm(config: &ExampleConfig) -> Result<KameoSwarm, String> {
         listen: vec![listen],
         advertised: Vec::new(),
         trusted_peers: trusted,
+        request_timeout,
     })
     .await
     .map_err(|error| error.to_string())?;

@@ -341,6 +341,62 @@ async fn a_wrong_actor_type_an_unreachable_peer_and_a_lost_reply_are_told_apart(
     );
 }
 
+/// A reply that takes longer than the request timeout of the swarm is lost for the
+/// caller, however long it agreed to wait: the wire gave up on the request before
+/// the handler answered. With a request timeout that covers the wait, the same call
+/// is answered.
+#[tokio::test]
+async fn a_request_is_cut_off_at_the_request_timeout_of_the_swarm_whatever_the_caller_waits() {
+    let (cluster, pair, _service) = serving().await;
+    published(&cluster, &pair).await;
+
+    // The caller agrees to wait six seconds for a reply the service has after 1500
+    // milliseconds. The wire of the caller gives up on the request after half a
+    // second: the reply is lost, and the handler ran the call all the same.
+    let cut = called(
+        &pair,
+        &[
+            "--record-then-wait",
+            "1500",
+            "--reply-timeout-ms",
+            "6000",
+            "--request-timeout-ms",
+            "500",
+        ],
+    )
+    .await;
+    assert_eq!(cut["reply"], Value::Null, "{cut}");
+    assert_eq!(cut["lost"], "network timeout", "{cut}");
+
+    // The handler ran the call all the same. The caller that was cut off could not ask
+    // about it either, as it gives up after half a second on that too; another start of
+    // the caller, with the usual time, hears that the call finished.
+    let id = cut["request_id"].as_str().expect("a call has an id");
+    let again = CallerProcess::run(&pair, &["--query", id]).await;
+    assert_eq!(again["result"], "queried", "{again}");
+    assert_eq!(
+        again["reply"],
+        json!({"done": {"output": "recorded and waited 1500 ms"}})
+    );
+
+    // The same call, with a request timeout that covers the wait.
+    done(
+        &called(
+            &pair,
+            &[
+                "--record-then-wait",
+                "1500",
+                "--reply-timeout-ms",
+                "6000",
+                "--request-timeout-ms",
+                "6000",
+            ],
+        )
+        .await,
+        "recorded and waited 1500 ms",
+    );
+}
+
 /// The activation an event of the manager names.
 fn target_of(line: &Value) -> Target {
     serde_json::from_value(line["target"].clone()).expect("the event names a target")

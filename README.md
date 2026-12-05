@@ -16,6 +16,7 @@ GPROC 用 OpenRaft 仲裁全局名称与资源所有权。默认特性提供目�
 - `DatasetCache::get_stale` 返回含 `value` 和 `cursor` 的 `StaleRead`。从 `CacheError::Indeterminate` 取出原请求，用 `submit` 重试。
 - 数据源确认写入后即可取得回执。需要从本地视图读到该次写入时，先用回执游标调用 `wait_applied`。
 - Kameo 示例的服务配置用 `caller_peer` 指定 `caller` 对应的 peer。使用签名消息的发送方和接收方需要采用同一消息合同。
+- `SwarmConfig::request_timeout` 是一次请求在线上至多占用的时长，呼叫方与接收方同一含义，缺省 10 秒（`SwarmConfig::DEFAULT_REQUEST_TIMEOUT`）。呼叫方经 `reply_timeout` 约定等待更久时，两侧 swarm 的该值都须不短于这个等待：否则请求先在传输层被截断，较晚的回包丢失，呼叫方只能按原请求 ID 查结果。
 
 缓存宿主使用新增的批量目录命令发布与撤回端点。部署时，运行这些命令的宿主和 directory voter 使用同一版本。
 

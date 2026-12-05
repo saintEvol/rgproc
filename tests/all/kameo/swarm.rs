@@ -30,6 +30,7 @@ pub(super) fn config(key: &Path, listen: Vec<Multiaddr>, trusted: Vec<PeerId>) -
         listen,
         advertised: Vec::new(),
         trusted_peers: trusted,
+        request_timeout: SwarmConfig::DEFAULT_REQUEST_TIMEOUT,
     }
 }
 

@@ -41,6 +41,7 @@ pub(crate) async fn published() -> Published {
         advertised: Vec::new(),
         // A description allows the peers this node trusts. It has to trust itself.
         trusted_peers: vec![own],
+        request_timeout: SwarmConfig::DEFAULT_REQUEST_TIMEOUT,
     })
     .await
     .expect("the swarm of this process starts");

@@ -62,6 +62,11 @@ struct Opt {
     /// How long to wait for a reply. One that arrives later is lost for the caller.
     #[arg(long, default_value_t = 5_000)]
     reply_timeout_ms: u64,
+    /// How long one request may take on the wire, on this side of it. A reply that
+    /// takes longer is lost for the caller, however long `--reply-timeout-ms`
+    /// agreed to wait.
+    #[arg(long, default_value_t = 10_000)]
+    request_timeout_ms: u64,
     /// Name this activation instead of the one the lookup returned.
     #[arg(long)]
     target: Option<EndpointId>,
@@ -98,10 +103,11 @@ async fn main() -> ExitCode {
         Ok(directory) => directory,
         Err(error) => return finish(failed(None, "setup", error)),
     };
-    let swarm = match example::start_swarm(&config).await {
-        Ok(swarm) => swarm,
-        Err(error) => return finish(failed(None, "setup", error)),
-    };
+    let swarm =
+        match example::start_swarm(&config, Duration::from_millis(opt.request_timeout_ms)).await {
+            Ok(swarm) => swarm,
+            Err(error) => return finish(failed(None, "setup", error)),
+        };
     // Every start of this process is a new one, with its own boot id.
     let process = ProcessStart {
         peer: swarm.peer_id().to_string(),

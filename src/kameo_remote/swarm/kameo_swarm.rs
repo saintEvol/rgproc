@@ -53,7 +53,7 @@ impl KameoSwarm {
         // A peer that is not trusted gets no handler, whether it connects or is
         // connected to: the set belongs to the behaviour from the start.
         let trusted: BTreeSet<PeerId> = config.trusted_peers.iter().copied().collect();
-        let mut swarm = build(key, trusted.clone())?;
+        let mut swarm = build(key, trusted.clone(), config.request_timeout)?;
         let peer = *swarm.local_peer_id();
         for address in &config.listen {
             swarm
@@ -160,8 +160,12 @@ impl KameoSwarm {
 }
 
 /// Build the libp2p swarm of Kameo: TCP with Noise and Yamux, and its remote behaviour
-/// behind the check of `trusted`.
-fn build(key: Keypair, trusted: BTreeSet<PeerId>) -> Result<libp2p::Swarm<Guarded>, SwarmError> {
+/// behind the check of `trusted`. One request may take `request_timeout` on the wire.
+fn build(
+    key: Keypair,
+    trusted: BTreeSet<PeerId>,
+    request_timeout: Duration,
+) -> Result<libp2p::Swarm<Guarded>, SwarmError> {
     let swarm = SwarmBuilder::with_existing_identity(key)
         .with_tokio()
         .with_tcp(
@@ -176,7 +180,8 @@ fn build(key: Keypair, trusted: BTreeSet<PeerId>) -> Result<libp2p::Swarm<Guarde
                 trusted.clone(),
                 kameo::remote::Behaviour::new(
                     local_peer_id,
-                    kameo::remote::messaging::Config::default(),
+                    kameo::remote::messaging::Config::default()
+                        .with_request_timeout(request_timeout),
                 ),
             )
         })

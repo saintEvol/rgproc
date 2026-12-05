@@ -55,7 +55,12 @@ async fn main() -> ExitCode {
         Err(error) => return example::failed(error),
     };
     // The Kameo swarm is independent of the directory: it starts on its own.
-    let swarm = match example::start_swarm(&config).await {
+    let swarm = match example::start_swarm(
+        &config,
+        rgproc::kameo_remote::SwarmConfig::DEFAULT_REQUEST_TIMEOUT,
+    )
+    .await
+    {
         Ok(swarm) => swarm,
         Err(error) => return example::failed(error),
     };
