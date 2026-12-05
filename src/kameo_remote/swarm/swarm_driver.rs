@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use futures::StreamExt;
 use libp2p::Multiaddr;
 use libp2p::PeerId;
+use libp2p::core::transport::PortUse;
 use libp2p::swarm::Swarm;
 use libp2p::swarm::SwarmEvent;
 use libp2p::swarm::dial_opts::DialOpts;
@@ -177,10 +178,7 @@ fn advance(
                 // about a peer is not there yet when the peer was just resolved. It
                 // learns the address as well, for the dials it starts on its own.
                 swarm.add_peer_address(*peer, address.clone());
-                let opts = DialOpts::peer_id(*peer)
-                    .condition(PeerCondition::Always)
-                    .addresses(vec![address.clone()])
-                    .build();
+                let opts = dial_options(*peer, address.clone());
                 let connection = opts.connection_id();
                 match swarm.dial(opts) {
                     // The attempt is under way. Its result arrives as an event, under
@@ -210,6 +208,29 @@ fn advance(
     stop(swarm, peer);
 }
 
+/// The port a dial is made from: one of its own, never that of a listener.
+///
+/// The default of libp2p dials from the port of a listener. The system refuses a dial
+/// from that port to a peer while a connection that was made from it to the same peer is
+/// in TIME_WAIT, which is where a connection stays for a while after this end closed
+/// it: a node that had closed its connection to a peer could not reach that peer again
+/// for as long as that takes. A listener's port is of no use to a dial here, where
+/// every peer is reached at an address the directory named.
+const DIAL_PORT_USE: PortUse = PortUse::New;
+
+/// How a dial of `peer` through `address` is asked for: whatever stands, through that
+/// one address, and from the port [`DIAL_PORT_USE`] says.
+fn dial_options(peer: PeerId, address: Multiaddr) -> DialOpts {
+    let opts = DialOpts::peer_id(peer)
+        .condition(PeerCondition::Always)
+        .addresses(vec![address]);
+    match DIAL_PORT_USE {
+        PortUse::New => opts.allocate_new_port(),
+        PortUse::Reuse => opts,
+    }
+    .build()
+}
+
 /// Stop every attempt under way of a peer that is not connected. One that is
 /// connected keeps its connection: what is still under way for it ends by itself.
 fn stop(swarm: &mut Swarm<Guarded>, peer: &PeerId) {
@@ -223,5 +244,128 @@ async fn sleep_until(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => tokio::time::sleep_until(deadline).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::task::Poll;
+    use std::time::Duration;
+
+    use futures::AsyncReadExt;
+    use libp2p::Multiaddr;
+    use libp2p::core::Endpoint;
+    use libp2p::core::Transport;
+    use libp2p::core::transport::DialOpts;
+    use libp2p::core::transport::ListenerId;
+    use libp2p::core::transport::PortUse;
+    use libp2p::core::transport::TransportEvent;
+    use libp2p::tcp::tokio::Transport as Tcp;
+
+    use super::DIAL_PORT_USE;
+
+    /// The limit of every wait in these tests.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    fn loopback(port: u16) -> Multiaddr {
+        format!("/ip4/127.0.0.1/tcp/{port}")
+            .parse()
+            .expect("the loopback address is a multiaddr")
+    }
+
+    /// Wait until `transport` listens for `listener`, and give the address it listens on.
+    async fn listening(transport: &mut Tcp, listener: ListenerId) -> Multiaddr {
+        tokio::time::timeout(
+            LIMIT,
+            std::future::poll_fn(|cx| match Pin::new(&mut *transport).poll(cx) {
+                Poll::Ready(TransportEvent::NewAddress {
+                    listener_id,
+                    listen_addr,
+                }) if listener_id == listener => Poll::Ready(listen_addr),
+                Poll::Ready(other) => {
+                    panic!("before it says that it listens, another event comes: {other:?}")
+                }
+                Poll::Pending => Poll::Pending,
+            }),
+        )
+        .await
+        .expect("the transport listens")
+    }
+
+    /// The next connection that comes in on `listener`, as the stream of this end.
+    async fn incoming(transport: &mut Tcp, listener: ListenerId) -> <Tcp as Transport>::Output {
+        let upgrade = tokio::time::timeout(
+            LIMIT,
+            std::future::poll_fn(|cx| match Pin::new(&mut *transport).poll(cx) {
+                Poll::Ready(TransportEvent::Incoming {
+                    listener_id,
+                    upgrade,
+                    ..
+                }) if listener_id == listener => Poll::Ready(upgrade),
+                Poll::Ready(other) => {
+                    panic!("before a connection comes in, another event comes: {other:?}")
+                }
+                Poll::Pending => Poll::Pending,
+            }),
+        )
+        .await
+        .expect("a connection comes in");
+        upgrade.await.expect("the connection is taken")
+    }
+
+    #[tokio::test]
+    async fn a_dial_succeeds_while_a_connection_this_end_closed_to_that_peer_is_in_time_wait() {
+        let (mut node, mut peer) = (Tcp::new(Default::default()), Tcp::new(Default::default()));
+        let (node_listener, peer_listener) = (ListenerId::next(), ListenerId::next());
+        node.listen_on(node_listener, loopback(0))
+            .expect("the node listens on the loopback interface");
+        peer.listen_on(peer_listener, loopback(0))
+            .expect("the peer listens on the loopback interface");
+        let node_at = listening(&mut node, node_listener).await;
+        let peer_at = listening(&mut peer, peer_listener).await;
+
+        // The peer connects as libp2p dials by default, from the port it listens on. The
+        // node closes that connection, and the peer sees the end of it: the connection
+        // is in TIME_WAIT at the port of the listener of the node.
+        let first = peer
+            .dial(
+                node_at.clone(),
+                DialOpts {
+                    role: Endpoint::Dialer,
+                    port_use: PortUse::Reuse,
+                },
+            )
+            .expect("the address is one this transport speaks");
+        let (first, accepted) = tokio::time::timeout(LIMIT, async {
+            tokio::join!(first, incoming(&mut node, node_listener))
+        })
+        .await
+        .expect("the peer connects");
+        let mut first = first.expect("the peer's end of the connection is made");
+        drop(accepted);
+        let mut byte = [0];
+        let read = tokio::time::timeout(LIMIT, first.read(&mut byte))
+            .await
+            .expect("the node closed the connection")
+            .expect("the closed connection is read");
+        assert_eq!(read, 0, "the peer sees that the node closed the connection");
+        drop(first);
+
+        // A dial the driver makes to that peer goes through.
+        let second = node
+            .dial(
+                peer_at,
+                DialOpts {
+                    role: Endpoint::Dialer,
+                    port_use: DIAL_PORT_USE,
+                },
+            )
+            .expect("the address is one this transport speaks");
+        match tokio::time::timeout(LIMIT, second).await {
+            Ok(Ok(_connected)) => {}
+            Ok(Err(error)) => panic!("the dial of the node to the peer is refused: {error}"),
+            Err(_) => panic!("the dial of the node to the peer does not end"),
+        }
     }
 }
