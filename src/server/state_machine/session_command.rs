@@ -57,6 +57,12 @@ pub enum SessionCommand {
 
     /// Release every name of the session.
     Close,
+
+    /// Add one name, preserving every other grant and publication.
+    ClaimOne { claim: Claim },
+
+    /// Withdraw just this generation of the named resource.
+    ReleaseOne { hold: Hold },
 }
 
 impl fmt::Display for SessionCommand {
@@ -86,6 +92,8 @@ impl fmt::Display for SessionCommand {
             },
             Self::Drain => write!(f, "Drain"),
             Self::Close => write!(f, "Close"),
+            Self::ClaimOne { claim } => write!(f, "ClaimOne({})", claim.name),
+            Self::ReleaseOne { hold } => write!(f, "ReleaseOne({})", hold.name),
         }
     }
 }

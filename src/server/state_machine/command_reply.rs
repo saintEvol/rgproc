@@ -77,6 +77,12 @@ pub enum CommandReply {
     NoCommand,
 
     Rejected(Rejection),
+    /// A new or confirmed single grant, independent of the session's other names.
+    Claimed {
+        hold: Hold,
+    },
+    /// The exact hold has been removed.
+    Released,
 }
 
 impl CommandReply {
@@ -86,6 +92,8 @@ impl CommandReply {
         matches!(
             (body, self),
             (SessionCommand::AcquireAll { .. }, Self::Granted { .. })
+                | (SessionCommand::ClaimOne { .. }, Self::Claimed { .. })
+                | (SessionCommand::ReleaseOne { .. }, Self::Released)
                 | (SessionCommand::Ready { .. }, Self::Ready)
                 | (
                     SessionCommand::PublishEndpoint { .. },
@@ -124,6 +132,8 @@ impl fmt::Display for CommandReply {
             Self::ExpiryNotApplicable { reason } => write!(f, "ExpiryNotApplicable({reason:?})"),
             Self::Drained => write!(f, "Drained"),
             Self::Closed => write!(f, "Closed"),
+            Self::Claimed { hold } => write!(f, "Claimed({})", hold.name),
+            Self::Released => write!(f, "Released"),
             Self::ClusterConfigured => write!(f, "ClusterConfigured"),
             Self::PermissionsSet { revision } => {
                 write!(f, "PermissionsSet(at {revision:?})")

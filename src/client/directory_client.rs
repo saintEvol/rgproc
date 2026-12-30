@@ -200,6 +200,19 @@ impl DirectoryClient {
         .await
     }
 
+    /// Open one session with initial claims, then change individual names
+    /// without replacing the session. A group membership is a useful first
+    /// claim for a pool of workers. Releasing the last name keeps the session.
+    pub async fn register_dynamic(
+        &self,
+        boot: BootId,
+        claims: impl IntoIterator<Item = Claim>,
+    ) -> Result<crate::registration::DynamicRegistration, ClientError> {
+        self.register(boot, claims)
+            .await
+            .map(crate::registration::DynamicRegistration::new)
+    }
+
     /// The ready holder of an exclusive name.
     ///
     /// `Ok(None)` is a successful empty result: the name is absent, or its holder is not

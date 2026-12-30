@@ -87,11 +87,13 @@ pub(crate) async fn command(context: &ApiContext, caller: &PrincipalEntry, body:
 
 /// The first capability a command needs and `caller` lacks, if any.
 ///
-/// Only an `AcquireAll` needs one: an exclusive name takes the `Exclusive` capability,
+/// Both initial and incremental claims require the corresponding capability for each name,
 /// a group member the `Group` capability.
 fn missing_capability(caller: &PrincipalEntry, body: &SessionCommand) -> Option<Capability> {
-    let SessionCommand::AcquireAll { claims } = body else {
-        return None;
+    let claims = match body {
+        SessionCommand::AcquireAll { claims } => claims.as_slice(),
+        SessionCommand::ClaimOne { claim } => std::slice::from_ref(claim),
+        _ => return None,
     };
     claims
         .iter()

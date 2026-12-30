@@ -3,6 +3,7 @@
 mod acquisition;
 mod cluster;
 mod holder;
+mod incremental;
 mod lease;
 mod permissions;
 mod publication;

@@ -2,6 +2,12 @@
 
 GPROC 用 OpenRaft 仲裁全局名称与资源所有权。默认特性提供目录客户端。可独立启用 `server`、`kameo-remote` 和 `cache`。
 
+## 运行中逐名认领与释放
+
+当前工作树在 `9fac3c5` 上增加了 `DirectoryClient::register_dynamic`、`DynamicRegistration` 和 `NameOwnership`。调用 `claim` 获取独立准入句柄，用原始 `Hold` 发布、暂停或释放该代。一个名字的释放不关闭同一会话里的其他名字。普通 `register` 与 `AcquireAll` 的固定集合语义保持不变。
+
+详见[动态会话协议、接管顺序和复核](docs/incremental-claims.md)。清单版本仍是 0.2.0。使用新命令前，所有投票进程、学习者和相关客户端都必须包含本扩展，不能用旧版同名二进制替代。
+
 ## 发行包
 
 用 Rust 1.94.1 或更新版本运行 `cargo package --locked --features server`，生成并验证 `target/package/rgproc-0.2.0.crate`。清单固定 crates.io 的 OpenRaft `0.10.2`，其中包含首次成员日志刷盘、跳过快照的确认及日志 I/O 进度三项修复。

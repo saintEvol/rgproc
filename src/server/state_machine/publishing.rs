@@ -380,7 +380,7 @@ fn spec_fault(
 
 /// The member record of the session for the held name, if the grant it presents is the
 /// current one.
-fn held_member<'a>(
+pub(super) fn held_member<'a>(
     names: &'a Names,
     session: &SessionState,
     hold: &Hold,

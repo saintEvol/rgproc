@@ -7,6 +7,7 @@ mod bootstrap;
 mod deployment;
 mod holder;
 mod identity;
+mod incremental;
 mod lease_recovery;
 mod membership;
 mod nobody_holds;

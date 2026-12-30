@@ -65,8 +65,8 @@ pub enum Rejection {
         slot: EndpointSlot,
     },
 
-    /// The session already claimed its set of names; a different set needs another
-    /// session.
+    /// AcquireAll must confirm the current set. Use ClaimOne or ReleaseOne to
+    /// change membership in a live session.
     ClaimSetFixed,
 
     /// The current sequence number came again with another content.
@@ -84,7 +84,7 @@ pub enum Rejection {
     /// The command violates the format of its own kind.
     InvalidRequest { reason: InvalidRequest },
 
-    /// A claim of the `AcquireAll` names a name, or a mode of it, that the permissions
+    /// An initial or incremental claim names a resource or mode that the permissions
     /// do not grant the principal. The whole batch is refused and no name is taken.
     ClaimNotPermitted { name: ResourceName, mode: NameMode },
 

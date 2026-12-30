@@ -10,8 +10,8 @@ pub(crate) struct Waiter {
     ///
     /// A caller that holds no registration yet, as during the first `AcquireAll`, cannot
     /// settle the command later: it waits until the command is decided or the session
-    /// is lost. So do the callers of `close` and of `settle`, the first because nobody
-    /// could ask again for it, the second because waiting is what it asks. Every other
+    /// is lost. Dynamic mutations must settle before updating the name gates.
+    /// The callers of `close` and `settle` also wait for a decision. Every other
     /// caller is told the outcome is unknown when an attempt of the command ends with
     /// it possibly taken, and settles on its own. A renew that cuts an attempt tells
     /// nobody: the command is sent again once the renew is confirmed, and what that

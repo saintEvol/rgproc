@@ -471,6 +471,30 @@ impl Registration {
         Ok(Hold::new(name.clone(), fence))
     }
 
+    /// Incremental ownership changes wait for the serial driver to settle an
+    /// ambiguous result with the original sequence number, just like initial acquisition.
+    pub(super) async fn confirmed(
+        &self,
+        body: SessionCommand,
+    ) -> Result<CommandReceipt, ClientError> {
+        let (reply, receipt) = oneshot::channel();
+        self.inner
+            .requests
+            .send(DriverRequest::Send {
+                body,
+                waiter: Waiter::patient(reply),
+            })
+            .await
+            .map_err(|_| self.ended())?;
+        receipt.await.map_err(|_| self.ended())?
+    }
+
+    pub(super) fn activation_for(&self, challenge: &HolderChallenge) -> ActivationProof {
+        self.inner
+            .key
+            .prove_activation(challenge, self.inner.session, self.inner.boot)
+    }
+
     /// Hand a command to the driver and wait for its reply.
     async fn send(&self, body: SessionCommand) -> Result<CommandReceipt, ClientError> {
         let (reply, receipt) = oneshot::channel();

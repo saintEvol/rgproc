@@ -5,7 +5,7 @@ use crate::id::ClusterId;
 use crate::resource::ResourceName;
 
 /// The credential of one grant: the cluster, the name and the log position of the
-/// `AcquireAll` that succeeded.
+/// successful `AcquireAll` or `ClaimOne`.
 ///
 /// Several names acquired by one command share the position. A leader change keeps the
 /// fence; a release followed by a new grant always yields a larger position, because

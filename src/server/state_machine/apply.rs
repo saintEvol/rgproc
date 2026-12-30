@@ -269,6 +269,7 @@ impl DirectoryState {
         let adds_routing = matches!(
             body,
             SessionCommand::AcquireAll { .. }
+                | SessionCommand::ClaimOne { .. }
                 | SessionCommand::Ready { .. }
                 | SessionCommand::Suspend { .. }
                 | SessionCommand::PublishEndpoint { .. }
@@ -287,16 +288,32 @@ impl DirectoryState {
                 )
             }
             SessionCommand::AcquireAll { claims } => match self.cluster {
-                Some(cluster) => acquisition::acquire_all(
+                Some(cluster) => acquisition::acquire(
                     &mut self.names,
                     &self.permissions,
                     state,
                     cluster,
                     position,
                     claims,
+                    false,
                 ),
                 None => Transition::refused(Rejection::NotConfigured),
             },
+            SessionCommand::ClaimOne { claim } => match self.cluster {
+                Some(cluster) => acquisition::acquire(
+                    &mut self.names,
+                    &self.permissions,
+                    state,
+                    cluster,
+                    position,
+                    std::slice::from_ref(claim),
+                    true,
+                ),
+                None => Transition::refused(Rejection::NotConfigured),
+            },
+            SessionCommand::ReleaseOne { hold } => {
+                acquisition::release_one(&mut self.names, state, hold)
+            }
             SessionCommand::Ready { publications } => {
                 publishing::ready(&mut self.names, state, publications)
             }
