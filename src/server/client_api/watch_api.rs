@@ -52,6 +52,7 @@ const FRAME_BUFFER: usize = 64;
 /// serves. A caller that reads a stream has to learn from its frames that it reached
 /// another cluster: a reply that is no frame leaves it trying the node over and over.
 pub(crate) async fn watch(context: &ApiContext, body: &[u8]) -> Reply {
+    tracing::debug!(target: "rgproc::lookup_counts", "directory_request=watch");
     let refused = |reason| {
         http::line(&WatchFrame::Refused {
             cluster: context.cluster,

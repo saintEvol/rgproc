@@ -34,6 +34,7 @@ use crate::server::state_machine::ModeMismatch;
 /// A name of another mode is refused with the mode mismatch; a cluster that cannot
 /// confirm the answer is unavailable.
 pub(crate) async fn whereis(context: &ApiContext, body: &[u8]) -> Reply {
+    tracing::debug!(target: "rgproc::lookup_counts", "directory_request=whereis");
     let request = match lookup_request(context, body) {
         Answered::Request(request) => request,
         Answered::Reply(reply) => return reply,
@@ -49,6 +50,7 @@ pub(crate) async fn whereis(context: &ApiContext, body: &[u8]) -> Reply {
 
 /// Every ready member of a group, possibly none.
 pub(crate) async fn members(context: &ApiContext, body: &[u8]) -> Reply {
+    tracing::debug!(target: "rgproc::lookup_counts", "directory_request=members");
     let request = match lookup_request(context, body) {
         Answered::Request(request) => request,
         Answered::Reply(reply) => return reply,
@@ -67,6 +69,7 @@ pub(crate) async fn members(context: &ApiContext, body: &[u8]) -> Reply {
 /// A node that cannot confirm a quorum answers with its last observation, marked stale,
 /// instead of refusing: an operator can still see what the node last knew.
 pub(crate) async fn inspect(context: &ApiContext, body: &[u8]) -> Reply {
+    tracing::debug!(target: "rgproc::lookup_counts", "directory_request=inspect");
     let request: InspectRequest = match decode(body) {
         Ok(request) => request,
         Err(error) => return malformed(context.cluster, error),
