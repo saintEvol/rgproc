@@ -17,6 +17,7 @@ mod command_api;
 // watcher of the leases included.
 pub(super) mod forwarding;
 mod lookup_api;
+mod lookup_barrier;
 mod members;
 mod permissions_api;
 mod reply;

@@ -22,6 +22,7 @@ use crate::server::raft_types::TypeConfig;
 use crate::server::state_machine::CommandReply;
 
 /// What a read barrier decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Barrier {
     /// The node confirmed its leadership with a quorum. Its state is authoritative.
     Confirmed,

@@ -16,7 +16,6 @@ use crate::resource::ResourceName;
 use crate::server::client_api::api_context::ApiContext;
 use crate::server::client_api::forwarding::Barrier;
 use crate::server::client_api::forwarding::node_stopped;
-use crate::server::client_api::forwarding::read_barrier;
 use crate::server::client_api::reply::answered;
 use crate::server::client_api::reply::cut_short;
 use crate::server::client_api::reply::decode;
@@ -75,7 +74,7 @@ pub(crate) async fn inspect(context: &ApiContext, body: &[u8]) -> Reply {
     if request.cluster != context.cluster {
         return other_cluster(context.cluster, request.cluster);
     }
-    let authority = match read_barrier(&context.raft).await {
+    let authority = match context.lookups.confirm(&context.raft).await {
         Barrier::Confirmed => Authority::Confirmed,
         barrier @ Barrier::Forward(_) => return cut_short(context.cluster, barrier),
         // The local view stands in, flagged as what it is.
@@ -123,7 +122,7 @@ where
     R: Send + 'static,
     T: Serialize + 'static,
 {
-    match read_barrier(&context.raft).await {
+    match context.lookups.confirm(&context.raft).await {
         Barrier::Confirmed => {}
         barrier => return cut_short(context.cluster, barrier),
     }

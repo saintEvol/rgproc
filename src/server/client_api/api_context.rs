@@ -8,4 +8,5 @@ use crate::server::raft_types::Raft;
 pub(crate) struct ApiContext {
     pub(crate) raft: Raft,
     pub(crate) cluster: ClusterId,
+    pub(crate) lookups: super::lookup_barrier::LookupBarrier,
 }

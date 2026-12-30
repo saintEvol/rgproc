@@ -8,6 +8,12 @@ GPROC 用 OpenRaft 仲裁全局名称与资源所有权。默认特性提供目�
 
 详见[动态会话协议、接管顺序和复核](docs/incremental-claims.md)。清单版本仍是 0.2.0。使用新命令前，所有投票进程、学习者和相关客户端都必须包含本扩展，不能用旧版同名二进制替代。
 
+## 权威查询的读屏障
+
+当前工作树为 `whereis`、`members` 和 `inspect` 增加单监听器合并。多个读请求只有在本轮 `ReadIndex` 发起前登记，才能共用同一次多数派确认。开始确认后到达的请求进入下一批。每个请求仍单独从状态机读取自己的值和版本。这里没有缓存已有的成功结论，也没有放宽 `inspect` 的陈旧标记。
+
+代码在 [lookup_barrier.rs](src/server/client_api/lookup_barrier.rs)。同一批最多 64 个请求，使用一次调度让出收集同行请求。该优化保持投票、租约、写日志和会话命令不变。可用 `cargo test --release --locked --features server --lib lookup_barrier` 验证。仅在诊断时启用 `RUST_LOG=warn,rgproc::server::client_api::lookup_barrier=debug`，读取 `rgproc_lookup_batch` 记录的每批登记数。
+
 ## 发行包
 
 用 Rust 1.94.1 或更新版本运行 `cargo package --locked --features server`，生成并验证 `target/package/rgproc-0.2.0.crate`。清单固定 crates.io 的 OpenRaft `0.10.2`，其中包含首次成员日志刷盘、跳过快照的确认及日志 I/O 进度三项修复。

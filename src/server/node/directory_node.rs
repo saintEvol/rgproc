@@ -141,6 +141,7 @@ impl DirectoryNode {
             ApiContext {
                 raft: self.raft.clone(),
                 cluster: self.config.cluster_id,
+                lookups: Default::default(),
             },
             Arc::clone(&self.principals),
         );
